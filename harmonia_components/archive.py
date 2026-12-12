@@ -177,3 +177,38 @@ def read_member(archive: Path, name: str) -> bytes:
             raise LayoutError(f"{name} is not a regular file")
         return fh.read()
 
+
+
+# ------------------------------------------------------------ FFmpeg development package
+# bin/*.dll (Windows) | lib/lib*.so* (Linux), lib/*.lib (Windows), lib/pkgconfig,
+# include/, licenses/, BUILD-INFO.txt, configure.json
+DEV_LIBRARIES = ("avutil", "avcodec", "avformat", "avfilter", "avdevice", "swresample", "swscale")
+
+
+def check_dev_layout(platform: str, infos: Iterable[tarfile.TarInfo]) -> None:
+    infos = list(infos)
+    check_safe(infos)
+    names = {posixpath.normpath(m.name): m for m in infos}
+    osname = os_of(platform)
+    for lib in DEV_LIBRARIES:
+        if osname == "windows":
+            has = [n for n in names if n.startswith(f"bin/{lib}-") and n.endswith(".dll")]
+            if not has or f"lib/{lib}.lib" not in names:
+                raise LayoutError(f"ffmpeg-dev {platform}: missing bin/{lib}-<n>.dll or lib/{lib}.lib")
+        else:
+            if not any(n.startswith(f"lib/lib{lib}.so") and names[n].isfile() for n in names):
+                raise LayoutError(f"ffmpeg-dev {platform}: missing lib/lib{lib}.so.<n>")
+            if f"lib/lib{lib}.so" not in names:
+                raise LayoutError(f"ffmpeg-dev {platform}: missing the lib/lib{lib}.so link")
+        if f"lib/pkgconfig/lib{lib}.pc" not in names:
+            raise LayoutError(f"ffmpeg-dev {platform}: missing lib/pkgconfig/lib{lib}.pc")
+        if not any(n.startswith(f"include/lib{lib}/") for n in names):
+            raise LayoutError(f"ffmpeg-dev {platform}: missing include/lib{lib}/")
+    for req in ("BUILD-INFO.txt", "configure.json"):
+        if req not in names:
+            raise LayoutError(f"ffmpeg-dev {platform}: missing {req}")
+    if not any(n.startswith("licenses/") and names[n].isfile() for n in names):
+        raise LayoutError(f"ffmpeg-dev {platform}: no licence texts under licenses/")
+    for n in names:
+        if n.split("/", 1)[0] not in {"bin", "lib", "include", "licenses", "BUILD-INFO.txt", "configure.json"}:
+            raise LayoutError(f"ffmpeg-dev {platform}: unexpected top-level entry {n!r}")

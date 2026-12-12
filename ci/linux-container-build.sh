@@ -5,6 +5,7 @@
 #   docker run --rm -v "$PWD":/src -w /src debian:bullseye \
 #       sh ci/linux-container-build.sh /src/dist
 #
+# BUILD_SCRIPT=build_ffmpeg_dev.py builds the FFmpeg development package instead.
 # (CI runs exactly this on ubuntu-24.04 for linux-x86_64 and on
 # ubuntu-24.04-arm for linux-arm64.) Extra arguments go to build.py.
 set -eu
@@ -31,7 +32,7 @@ export PATH="$VENV/bin:$PATH"
 # Keep the build tree off the bind mount (faster, and no root-owned files
 # left in the checkout besides the archives).
 WORK="${COMPONENTS_WORK:-/tmp/components-work}"
-python "$HERE/build.py" --out "$OUT" --work "$WORK" --cache "${COMPONENTS_CACHE:-/tmp/components-cache}" --no-sources "$@"
+python "$HERE/${BUILD_SCRIPT:-build.py}" --out "$OUT" --work "$WORK" --cache "${COMPONENTS_CACHE:-/tmp/components-cache}" --no-sources "$@"
 if [ -n "${HOST_UID:-}" ]; then
     chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$OUT"
 fi

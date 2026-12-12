@@ -27,6 +27,36 @@ system with glibc 2.31 or newer. Windows binaries are built with MinGW-w64 and
 linked statically. Every executable links only operating-system libraries (the
 build checks this).
 
+## FFmpeg development package (a build input, not an app component)
+
+Harmonia's desktop installer ships an LGPL-only PyAV wheel, which needs FFmpeg as
+**shared** libraries with headers and import libraries; the static `ffmpeg` program above
+cannot serve it. So this repository also builds, once per FFmpeg version and platform, the
+**FFmpeg development package** (`windows-x86_64`, `linux-x86_64`), configured exactly as
+Harmonia's `packaging/desktop/pyav/build_pyav.py` configures a from-source build
+(`--enable-shared --disable-programs --disable-everything`, the audio feature set of
+[`ffmpeg_features.py`](harmonia_components/ffmpeg_features.py) without the `ametadata`
+filter plus the G.711 / G.722 codecs aiortc negotiates, static LAME / Opus / libogg /
+libvorbis; never `--enable-gpl`, `--enable-nonfree` or `--enable-version3`).
+
+- Not in `manifest.json`, not signed with the Ed25519 key, never the "latest" release: it is
+  published as its own release `ffmpeg-dev-<ffmpeg version>-<n>` (for example
+  `ffmpeg-dev-8.1.3-1`), and Harmonia pins each archive by sha256.
+- Files: `ffmpeg-dev-<version>-windows-x86_64.tar.gz`, `ffmpeg-dev-<version>-linux-x86_64.tar.gz`,
+  `ffmpeg-dev-<version>-source.tar.gz` (complete corresponding source) and `SHA256SUMS`; every
+  file has a build-provenance attestation (`gh attestation verify <file> --repo gadgetmies/harmonia-components`).
+- Archive contents: `bin/*.dll` (Windows) or `lib/lib*.so*` (Linux), `lib/*.lib` MSVC import
+  libraries (Windows), `include/`, `lib/pkgconfig/*.pc` (relocatable), `licenses/`, `BUILD-INFO.txt`
+  and `configure.json` (configure argument list, its machine-independent flags, the sha256 of
+  every upstream source, and `CONFIG_GPL` / `CONFIG_NONFREE` / `CONFIG_VERSION3` from `config.h`).
+- Linux is built in `debian:bullseye` (glibc 2.31; the build fails on a `GLIBC_` symbol above
+  2.31), Windows with MinGW-w64 under MSYS2 with the MSVC environment loaded so FFmpeg's
+  configure writes MSVC import libraries; the DLLs link only system libraries.
+- Build one locally: `python build_ffmpeg_dev.py --platform linux-x86_64 --out dist`
+  (Linux through `BUILD_SCRIPT=build_ffmpeg_dev.py sh ci/linux-container-build.sh /src/dist`).
+  Workflow: [`.github/workflows/ffmpeg-dev.yml`](.github/workflows/ffmpeg-dev.yml). How to cut
+  one: [`MAINTAINERS.md`](MAINTAINERS.md).
+
 ## Licences
 
 ### ffmpeg: LGPL-2.1 configuration
@@ -85,6 +115,7 @@ The build scripts in this repository are under the MIT licence
 | [`versions.toml`](versions.toml) | pinned upstream tarballs: URL, version, sha256, licence files |
 | [`harmonia_components/recipes.py`](harmonia_components/recipes.py) | the exact configure / cmake / meson command lines per platform |
 | [`harmonia_components/ffmpeg_features.py`](harmonia_components/ffmpeg_features.py) | the ffmpeg codecs, formats and filters that are enabled |
+| [`build_ffmpeg_dev.py`](build_ffmpeg_dev.py) | builds the FFmpeg development package (shared libraries for the PyAV wheel) |
 | [`build.py`](build.py) | builds one platform's archives and/or the source archives |
 | [`manifest.py`](manifest.py), [`sign.py`](sign.py), [`verify.py`](verify.py), [`keygen.py`](keygen.py) | write, sign and check `manifest.json`; make a signing key |
 | [`ci/linux-container-build.sh`](ci/linux-container-build.sh) | the Linux build inside Debian bullseye |

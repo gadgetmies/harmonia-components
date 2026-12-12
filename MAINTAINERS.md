@@ -114,3 +114,21 @@ tarball and record its sha256), push, and cut a new release.
 
 Generate `harmonia-components-2` (steps 1 and 3 with the new id), ship a desktop app built after both keys are in `keys/`, then switch `COMPONENTS_SIGNING_KEY` + `COMPONENTS_KEY_ID` to the new key and keep `keys/harmonia-components-1.pub` for verifying old releases.
 If a private key leaks, delete its `keys/<id>.pub` and rebuild the desktop installers at once, rotate as above, and mark the affected releases in `keys/README.md`.
+
+## Cutting an FFmpeg development package release
+
+No secret is needed: the package is attested (OIDC) and checksummed, not signed with the
+manifest key. It is a separate release series and never becomes "latest".
+
+1. Change the FFmpeg version (`[sources.ffmpeg8]` and `[packages.ffmpeg-dev]` in `versions.toml`,
+   hash recorded from the downloaded tarball and its PGP signature checked) or the feature set
+   (`ffmpeg_features.py`); Harmonia's `packaging/desktop/pyav/build_pyav.py` must generate the
+   same flags (its `prebuilt.check` refuses a package that differs).
+2. Dry run: dispatch the `ffmpeg-dev` workflow with `publish=false` (or push a branch the
+   workflow is configured for); both platform archives appear as workflow artifacts.
+3. Publish: push the tag `ffmpeg-dev-<ffmpeg version>-<n>` (for example
+   `git tag ffmpeg-dev-8.1.3-1 && git push origin ffmpeg-dev-8.1.3-1`), or dispatch with that tag.
+   The tag must start with the version in `versions.toml`; a published tag is never reused: a
+   rebuild is `-2`.
+4. Copy each archive's URL and sha256 from the release's `SHA256SUMS` into
+   `packaging/desktop/pyav/versions.toml` `[prebuilt]` in the Harmonia repository.

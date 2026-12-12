@@ -63,8 +63,7 @@ def _extract(tarball: Path, dest: Path) -> Path:
 
 class Build:
     def __init__(self, component: str, platform: str, out: Path, work: Path, cache: Path, jobs: int):
-        self.components = config.load()
-        self.comp = self.components[component]
+        self.comp = config.get(component)
         self.platform = platform
         self.out = out
         self.work = work / platform / component
@@ -93,8 +92,7 @@ class Build:
             tarball = fetch(s, self.cache)
             self.srcdirs[s.id] = _extract(tarball, self.work / "src")
         values = self.values()
-        if self.comp.name == "ffmpeg":
-            self._check_ffmpeg_names()
+        self.pre_checks()
         with open(self.log_path, "a", encoding="utf-8") as log:
             for step in recipes.steps_for(self.comp.name, self.platform):
                 st = step.render(values)
@@ -112,9 +110,17 @@ class Build:
         self.write_build_info(stage)
         dest = self.out / self.comp.archive_name(self.platform)
         archive.make_tar_gz(stage, dest)
-        archive.check_binary_layout(self.comp.name, self.platform, archive.members(dest))
+        self.check_layout(dest)
         _log(f"wrote {dest} ({dest.stat().st_size} bytes)")
         return dest
+
+    def pre_checks(self) -> None:
+        """Before any step runs (overridden by the FFmpeg development package)."""
+        if self.comp.name == "ffmpeg":
+            self._check_ffmpeg_names()
+
+    def check_layout(self, dest: Path) -> None:
+        archive.check_binary_layout(self.comp.name, self.platform, archive.members(dest))
 
     def _check_ffmpeg_names(self) -> None:
         from . import ffmpeg_features
@@ -280,6 +286,10 @@ class Build:
 
 
 def build_component(component: str, platform: str, out: Path, work: Path, cache: Path, jobs: int) -> Path:
+    if component in config.PACKAGE_NAMES:
+        from .ffmpeg_dev import DevBuild
+
+        return DevBuild(component, platform, out, work, cache, jobs).run()
     return Build(component, platform, out, work, cache, jobs).run()
 
 
@@ -288,7 +298,7 @@ def _source_ignore(directory: str, names: List[str]) -> List[str]:
 
 
 def build_source_archive(component: str, out: Path, work: Path, cache: Path) -> Path:
-    comp = config.load()[component]
+    comp = config.get(component)
     stage = work / "source" / component
     shutil.rmtree(stage, ignore_errors=True)
     (stage / "upstream").mkdir(parents=True)
@@ -300,7 +310,7 @@ def build_source_archive(component: str, out: Path, work: Path, cache: Path) -> 
         ignore=_source_ignore,
     )
     (stage / "CONFIGURE.txt").write_text(
-        recipes.render_configure_txt(comp.name, comp.version, list(PLATFORMS)), encoding="utf-8"
+        recipes.render_configure_txt(comp.name, comp.version, list(config.PACKAGE_PLATFORMS.get(component, PLATFORMS))), encoding="utf-8"
     )
     patches = sorted((COMPONENTS_DIR / "patches" / component).glob("*.diff"))
     (stage / "changes.diff").write_text("".join(p.read_text(encoding="utf-8") for p in patches), encoding="utf-8")
