@@ -14,6 +14,9 @@ HERE = Path(__file__).resolve().parent
 COMPONENTS_DIR = HERE.parent
 VERSIONS_FILE = COMPONENTS_DIR / "versions.toml"
 COMPONENT_NAMES = ("ffmpeg", "rubberband", "taglib")
+# Build inputs published in their own release series, not app components.
+PACKAGE_NAMES = ("ffmpeg-dev",)
+PACKAGE_PLATFORMS = {"ffmpeg-dev": ("windows-x86_64", "linux-x86_64")}
 
 
 @dataclass(frozen=True)
@@ -47,19 +50,22 @@ class Component:
         return f"{self.name}-{self.version}-source.tar.gz"
 
 
-def load(path: Path = VERSIONS_FILE) -> Dict[str, Component]:
-    data = _toml.loads(Path(path).read_text(encoding="utf-8"))
+def _sources(data) -> Dict[str, Source]:
     sources = {}
     for sid, s in data["sources"].items():
         sha = s["sha256"].lower()
         if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
             raise ValueError(f"source {sid}: sha256 must be 64 hex chars")
         sources[sid] = Source(sid, s["version"], s["url"], sha, list(s.get("license_files", [])))
+    return sources
+
+
+def _build(table, sources: Dict[str, Source], kind: str) -> Dict[str, Component]:
     out = {}
-    for name, c in data["components"].items():
+    for name, c in table.items():
         missing = [sid for sid in c["sources"] if sid not in sources]
         if missing:
-            raise ValueError(f"component {name}: unknown sources {missing}")
+            raise ValueError(f"{kind} {name}: unknown sources {missing}")
         out[name] = Component(
             name=name,
             version=c["version"],
@@ -70,3 +76,23 @@ def load(path: Path = VERSIONS_FILE) -> Dict[str, Component]:
             sources=[sources[sid] for sid in c["sources"]],
         )
     return out
+
+
+def load(path: Path = VERSIONS_FILE) -> Dict[str, Component]:
+    """The app components (the signed manifest lists exactly these)."""
+    data = _toml.loads(Path(path).read_text(encoding="utf-8"))
+    return _build(data["components"], _sources(data), "component")
+
+
+def load_packages(path: Path = VERSIONS_FILE) -> Dict[str, Component]:
+    """Build-input packages (``[packages.<name>]``), as Components with no executables."""
+    data = _toml.loads(Path(path).read_text(encoding="utf-8"))
+    return _build(data.get("packages", {}), _sources(data), "package")
+
+
+def get(name: str, path: Path = VERSIONS_FILE) -> Component:
+    """A component or a package by name."""
+    both = {**load(path), **load_packages(path)}
+    if name not in both:
+        raise KeyError(f"unknown component or package {name!r}")
+    return both[name]

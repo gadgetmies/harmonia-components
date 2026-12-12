@@ -219,3 +219,30 @@ def configure_flags(extra_encoders: List[str] = ()) -> List[str]:
         flag("indev", INDEVS),
         flag("filter", AUDIO_FILTERS),
     ]
+
+
+# ---------------------------------------------------------------- shared build
+# The FFmpeg development package (shared libraries for the PyAV wheel) uses the
+# lists above with these changes; harmonia's packaging/desktop/pyav/build_pyav.py
+# applies the same ones, and compares the result (see recipes.normalised_flags).
+
+# Filters of the set that cannot be built SHARED: FFmpeg 8.1's af_ametadata
+# (f_metadata.c) calls libavformat's avio_* but libavfilter does not link
+# libavformat. Nothing that uses av (aiortc) needs it.
+SHARED_EXCLUDED_FILTERS: Dict[str, str] = {"ametadata": "references libavformat avio_* from libavfilter"}
+
+# aiortc's audio codecs (opus, G.711, G.722); opus / pcm_alaw / pcm_mulaw
+# decoders are already in the set. No video codecs: the radio uses data
+# channels only.
+SHARED_EXTRA: Dict[str, List[str]] = {
+    "encoder": ["pcm_alaw", "pcm_mulaw", "adpcm_g722"],
+    "decoder": ["adpcm_g722"],
+}
+
+
+def shared_lists() -> Dict[str, List[str]]:
+    out = {k: list(v) for k, v in lists().items()}
+    out["filter"] = [f for f in out["filter"] if f not in SHARED_EXCLUDED_FILTERS]
+    for kind, names in SHARED_EXTRA.items():
+        out[kind] += [n for n in names if n not in out[kind]]
+    return out

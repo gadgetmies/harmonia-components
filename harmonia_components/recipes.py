@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List
 
 from . import ffmpeg_features as ff
+from . import guard
 from .platforms import arch_of, os_of
 
 MACOS_MIN = "12.0"
@@ -274,7 +275,70 @@ def taglib(platform: str) -> List[Step]:
     return zlib(platform) + cmake_steps(platform, "taglib", extra, install_prefix="{inst}")
 
 
-RECIPES = {"ffmpeg": ffmpeg, "rubberband": rubberband, "taglib": taglib}
+def ffmpeg_dev_configure(platform: str) -> List[str]:
+    """The configure argument list of the FFmpeg development package (shared,
+    LGPL, no programs). Equal, for the same platform, to what harmonia's
+    ``build_pyav.ffmpeg_configure`` builds from source."""
+    osname = os_of(platform)
+    ld = "-static-libgcc"
+    argv = [
+        "sh",
+        "{src_ffmpeg8}/configure",
+        "--prefix={inst}",
+        "--pkg-config-flags=--static",
+        "--extra-cflags=-I{prefix}/include " + cflags(platform),
+        "--extra-ldflags=-L{prefix}/lib " + ld,
+        "--enable-shared",
+        "--disable-static",
+        "--disable-debug",
+        "--disable-doc",
+        "--disable-programs",
+        # LGPL only: never --enable-gpl / --enable-nonfree / --enable-version3.
+        "--disable-everything",
+        "--disable-autodetect",
+        "--enable-w32threads" if osname == "windows" else "--enable-pthreads",
+        "--disable-network",
+        "--enable-libmp3lame",
+        "--enable-libopus",
+        "--enable-libvorbis",
+    ]
+    for kind, names in ff.shared_lists().items():
+        argv.append(f"--enable-{kind}=" + ",".join(names))
+    guard.check_flags(argv)
+    return argv
+
+
+_PATH_FLAGS = ("--prefix=",)
+_PATH_TOKENS = ("-I", "-L")
+
+
+def normalised_flags(argv: List[str]) -> List[str]:
+    """The configure flags without anything machine-specific: the ``sh
+    <configure>`` words and ``--prefix`` are dropped, ``-I`` / ``-L`` tokens of
+    ``--extra-cflags`` / ``--extra-ldflags`` removed. This is what the package
+    records (``configure.json``) and what harmonia compares."""
+    out = []
+    for a in argv[2:]:
+        if a.startswith(_PATH_FLAGS):
+            continue
+        if a.startswith(("--extra-cflags=", "--extra-ldflags=")):
+            key, value = a.split("=", 1)
+            a = key + "=" + " ".join(t for t in value.split() if not t.startswith(_PATH_TOKENS))
+        out.append(a)
+    return out
+
+
+def ffmpeg_dev(platform: str) -> List[Step]:
+    env = {"PKG_CONFIG_PATH": "{prefix}/lib/pkgconfig"}
+    steps = [
+        Step("ffmpeg-dev: configure (shared, LGPL)", ffmpeg_dev_configure(platform), "{build_ffmpeg8}", env),
+        Step("ffmpeg-dev: build", ["make", "-j{jobs}"], "{build_ffmpeg8}", env),
+        Step("ffmpeg-dev: install", ["make", "install"], "{build_ffmpeg8}", env),
+    ]
+    return lame(platform) + libogg(platform) + libvorbis(platform) + opus(platform) + steps
+
+
+RECIPES = {"ffmpeg": ffmpeg, "rubberband": rubberband, "taglib": taglib, "ffmpeg-dev": ffmpeg_dev}
 
 
 def steps_for(component: str, platform: str) -> List[Step]:
