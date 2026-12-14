@@ -165,6 +165,22 @@ class VerifyStepTest(unittest.TestCase):
                 build.verify(wheel)
             venv.assert_not_called()
 
+    def test_the_linux_repair_gives_the_wheel_exactly_the_pinned_platform_tag(self):
+        # auditwheel otherwise names the wheel with a compound tag and the
+        # file name no longer matches Harmonia's pin.
+        with tempfile.TemporaryDirectory() as tmp:
+            build = pyav_wheel.WheelBuild("linux-x86_64", Path(tmp) / "out", Path(tmp) / "work", Path(tmp) / "cache")
+            build.osname = "linux"
+            build.env = {"PATH": "/usr/bin"}
+            with mock.patch.object(build, "run") as run, mock.patch.object(build, "only_wheel", create=True):
+                try:
+                    build.repair(Path(tmp) / "py", Path(tmp) / "raw.whl")
+                except SystemExit:
+                    pass
+            argv = run.call_args_list[0].args[1]
+            self.assertEqual(argv[argv.index("--plat") + 1], build.pins.manylinux)
+            self.assertIn("--only-plat", argv)
+
     def test_a_wheel_target_must_be_built_on_that_platform(self):
         with tempfile.TemporaryDirectory() as tmp:
             build = pyav_wheel.WheelBuild("windows-x86_64", Path(tmp), Path(tmp), Path(tmp))

@@ -360,8 +360,13 @@ class WheelBuild:
         fixed.mkdir(parents=True)
         if self.osname == "linux":
             # The venv's bin/ first, so auditwheel finds the pinned patchelf.
+            # --only-plat: the wheel carries exactly the pinned tag; without it
+            # auditwheel adds the lowest glibc it detects (a compound tag such as
+            # manylinux_2_31_x86_64.manylinux_2_34_x86_64), which changes the
+            # file name Harmonia pins.
             path = posix(venv / "bin") + os.pathsep + self.env["PATH"]
             self.run("auditwheel", [self.venv_bin(venv, "auditwheel"), "repair", "--plat", self.pins.manylinux,
+                                    "--only-plat",
                                     "-w", posix(fixed), posix(raw_wheel)], self.root,
                      {"LD_LIBRARY_PATH": posix(self.inst / "lib"), "PATH": path})
         else:
