@@ -57,6 +57,39 @@ libvorbis; never `--enable-gpl`, `--enable-nonfree` or `--enable-version3`).
   Workflow: [`.github/workflows/ffmpeg-dev.yml`](.github/workflows/ffmpeg-dev.yml). How to cut
   one: [`MAINTAINERS.md`](MAINTAINERS.md).
 
+## PyAV wheel (a build input, not an app component)
+
+Harmonia's closed-source desktop installer may ship only an LGPL-only PyAV (`av`): the PyPI
+`av` wheels bundle GPL libx264 / libx265. So this repository also builds, once per PyAV +
+FFmpeg version pair, the wheel the installer ships, `av-<pyav version>+lgpl` (the local
+version label `+lgpl` is what Harmonia's build checks), for `linux-x86_64`
+(`manylinux_2_34_x86_64`, built in Ubuntu 22.04, tagged for glibc 2.34 like Harmonia's Linux lock) and `windows-x86_64` (`win_amd64`, MSVC).
+
+- Built from the **pinned** FFmpeg development package above (`[pyav_wheel.ffmpeg_dev.*]` in
+  [`versions.toml`](versions.toml): URL + sha256 of the `ffmpeg-dev-<ffmpeg version>-<n>` assets)
+  and the pinned PyAV sdist; the build re-runs the LGPL guards on the package (no GPL / nonfree /
+  version3 flag, `CONFIG_*` macros 0, flags equal to `recipes.ffmpeg_dev_configure`), repairs the
+  wheel with the FFmpeg libraries as separate files (`auditwheel` / `delvewheel --no-mangle-all`),
+  and verifies it in a fresh venv with [`verify_av.py`](verify_av.py): every library reports
+  `LGPL version 2.1 or later`, no GPL flag or library file, the aiortc codecs exist and two
+  in-process aiortc peers exchange a message over a data channel.
+- Own release series `pyav-wheel-<pyav version>-ffmpeg-<ffmpeg version>-<n>` (for example
+  `pyav-wheel-17.1.0-ffmpeg-8.1.3-1`); not in `manifest.json`, not signed with the Ed25519 key,
+  never the "latest" release. The tag carries no `+` (the wheel's own name does) so it is safe in
+  URLs, and it matches the `ffmpeg-dev-<ffmpeg version>-<n>` series next to it.
+- Files: `av-<version>+lgpl-cp311-abi3-manylinux_2_34_x86_64.whl`,
+  `av-<version>+lgpl-cp311-abi3-win_amd64.whl` and `SHA256SUMS`; every file has a build-provenance
+  attestation (`gh attestation verify <file> --repo gadgetmies/harmonia-components`). The wheel
+  carries the licence texts, the exact configure line (`FFMPEG-BUILD.txt`) and the source offer
+  (`SOURCE-OFFER.txt`, pointing at the package's complete-source archive).
+- macOS is not built here yet: there is no macOS FFmpeg development package, so Harmonia's macOS
+  release builds still compile PyAV with its own `build_pyav.py`.
+- Build one locally: `python build_pyav_wheel.py --platform windows-x86_64 --out dist` (needs `uv`
+  and, on Windows, the MSVC x64 environment; Linux through
+  `docker run --rm -v "$PWD":/src -w /src ubuntu:22.04 sh ci/pyav-wheel-linux.sh /src/dist`).
+  Workflow: [`.github/workflows/pyav-wheel.yml`](.github/workflows/pyav-wheel.yml). How to cut
+  one and how Harmonia pins it: [`MAINTAINERS.md`](MAINTAINERS.md).
+
 ## Licences
 
 ### ffmpeg: LGPL-2.1 configuration
@@ -116,6 +149,7 @@ The build scripts in this repository are under the MIT licence
 | [`harmonia_components/recipes.py`](harmonia_components/recipes.py) | the exact configure / cmake / meson command lines per platform |
 | [`harmonia_components/ffmpeg_features.py`](harmonia_components/ffmpeg_features.py) | the ffmpeg codecs, formats and filters that are enabled |
 | [`build_ffmpeg_dev.py`](build_ffmpeg_dev.py) | builds the FFmpeg development package (shared libraries for the PyAV wheel) |
+| [`build_pyav_wheel.py`](build_pyav_wheel.py), [`verify_av.py`](verify_av.py) | build and verify the LGPL-only PyAV wheel from that package |
 | [`build.py`](build.py) | builds one platform's archives and/or the source archives |
 | [`manifest.py`](manifest.py), [`sign.py`](sign.py), [`verify.py`](verify.py), [`keygen.py`](keygen.py) | write, sign and check `manifest.json`; make a signing key |
 | [`ci/linux-container-build.sh`](ci/linux-container-build.sh) | the Linux build inside Debian bullseye |
