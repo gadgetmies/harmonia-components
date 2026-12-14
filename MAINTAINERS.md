@@ -132,3 +132,25 @@ manifest key. It is a separate release series and never becomes "latest".
    rebuild is `-2`.
 4. Copy each archive's URL and sha256 from the release's `SHA256SUMS` into
    `packaging/desktop/pyav/versions.toml` `[prebuilt]` in the Harmonia repository.
+
+## Cutting a PyAV wheel release
+
+No secret is needed: like the FFmpeg development package, the wheels are attested (OIDC) and
+checksummed, not signed with the manifest key; a separate release series, never "latest".
+Harmonia's release builds download these wheels by pin and never build or reuse a local `av` wheel.
+
+1. Change what the wheel is built from, in `versions.toml` `[pyav_wheel]`: the PyAV sdist (version,
+   URL, sha256 recorded from the download), or the FFmpeg development package (publish a new
+   `ffmpeg-dev-*` release first; then `ffmpeg_dev_release`, `ffmpeg_version` and the two asset
+   URLs and sha256 from its `SHA256SUMS`). `ffmpeg_version` must equal `[packages.ffmpeg-dev]`;
+   the tests check it. A change to the build scripts alone also needs a new `<n>`.
+2. Dry run: dispatch the `pyav-wheel` workflow with a tag and `publish=false`; both wheels appear
+   as workflow artifacts (and `verify.json` / `build.log` as log artifacts).
+3. Publish: push the tag `pyav-wheel-<pyav version>-ffmpeg-<ffmpeg version>-<n>` (for example
+   `git tag pyav-wheel-17.1.0-ffmpeg-8.1.3-1 && git push origin pyav-wheel-17.1.0-ffmpeg-8.1.3-1`),
+   or dispatch with that tag. The tag must carry the versions in `versions.toml`; a published tag
+   is never reused: a rebuild is `-2`.
+4. Copy the URL and sha256 of each wheel from the release's `SHA256SUMS` / asset list into
+   `packaging/desktop/pyav/versions.toml` `[wheel]` in the Harmonia repository (its
+   `docs/packaging-notes.md` -> "PyAV: only the LGPL build" lists the steps). If GitHub rewrote the
+   `+` of an asset name, the workflow's last step prints the real URL: pin that.
